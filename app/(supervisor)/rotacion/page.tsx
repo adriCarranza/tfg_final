@@ -242,7 +242,7 @@ export default function DashboardRotacion(){
                 <Flex justify="between" align="start" mb="6">
                     {/*Parte izquierda*/}
                     <Box>
-                        <Heading size="4" mb="3">Rotación Estándar ({patronBase.length} días)</Heading>
+                        <Heading size="4" mb="3">{nombrePatron} ({patronBase.length} días)</Heading>
                         <Flex gap="2">
                             {/*Recorremos los dias del horario actual y los pintamos, el indice es necesario para la key*/}
                             {patronBase.map((rotacion, indice) => {
