@@ -2,9 +2,11 @@
 
 import { Box, Button, Heading, Card, Flex, Text, Grid, Badge } from "@radix-ui/themes";
 import { ChevronLeftIcon, ChevronRightIcon } from "@radix-ui/react-icons";
-import { addMonths, subMonths, format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, getDay, isSameDay, isSameMonth } from "date-fns";
-import {useState} from "react";
+import { addMonths, subMonths, format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, getDay, isSameDay, isSameMonth, isWithinInterval } from "date-fns";
+import {useEffect, useState} from "react";
 import {es} from "date-fns/locale";
+import { useRouter } from "next/navigation";
+
 
 //COMPONENTES ESTÁTICOS
 
@@ -20,8 +22,18 @@ const configTurnos: Record<tipoTurnos, {label: string; color: colorBadge; colorF
   L: { label: "L", color: "green", colorFondo: "#D1FAE5" },
 };
 
+interface Solicitud {
+    _id: string;
+    tipoDia: string;
+    fechaInicio: string;
+    fechaFin: string;
+    estado: string;
+}
 
 export default function DashboardCalenadrio() {
+
+
+    const router = useRouter();
 
     //COMPONENTES DINÁMICOS
 
@@ -39,6 +51,28 @@ export default function DashboardCalenadrio() {
 
     const diasIntervalo = eachDayOfInterval({start: primerDiaSemana, end: ultimoDiaSemana})
 
+    const [solicitudesAprobadas, setSolicitudesAprobadas] = useState<Solicitud[]>([]);
+
+    useEffect (() => {
+        const usuarioGuardado = localStorage.getItem("usuarioLogueado");
+        if(usuarioGuardado){
+            const usuario = JSON.parse(usuarioGuardado);
+            if(!usuario){
+                router.push("/login");
+                return;
+            }
+            fetch(`/api/solicitudes?usuarioId=${usuario._id}`)
+            .then(respuesta => respuesta.json())
+            .then((datos: Solicitud[]) => {
+                const aprobadas = datos.filter(sol=> sol.estado === "Aprobado");
+                setSolicitudesAprobadas(datos);
+            })
+        }else{
+            router.push("/login")
+        }
+    }, [router]);
+
+
     // Esta función decide qué turno toca según el día.
   const calcularTurno = (fecha: Date): tipoTurnos => {
     const diaSemana = getDay(fecha); // 0 es Domingo, 6 es Sábado
@@ -50,6 +84,18 @@ export default function DashboardCalenadrio() {
 
     return "N";
 
+  };
+
+  const comprobarSolicitudDia = (dia: Date) => {
+    for (const sol of solicitudesAprobadas) {
+        const inicio = sol.fechaInicio;
+        const fin = sol.fechaFin;
+
+        if(isWithinInterval(dia, {start: inicio, end: fin}) || isSameDay(dia, fin)){
+            return sol;
+        }
+    }
+    return null;
   };
 
   return (
@@ -97,7 +143,7 @@ export default function DashboardCalenadrio() {
                     
                    
                     // Solo marcamos festivo si es del mes actual 
-                    const esFestivo = (numeroDia === 16 || numeroDia === 22) && esMismoMes;
+                    const solicitudAprobada = comprobarSolicitudDia(dia);
                     
                     return (
                         //Contiene la caja en la que ira el dia y turno
@@ -107,9 +153,11 @@ export default function DashboardCalenadrio() {
                             style={{
                                 minHeight: "80px",
                                 opacity: esMismoMes ? 1 : 0.4,
-                                border: esHoy ? "2px solid #3B82F6" : undefined,
-                                backgroundColor: esFestivo ? "#64748B" : (esMismoMes ? "white" : "#F9FAFB")
-                                }}
+                                border: esHoy ? "2px solid #3B82F6" : 
+                                        solicitudAprobada ? "2px solid #8B5CF6" : undefined, // Borde morado si está aprobado
+                                backgroundColor: solicitudAprobada ? "#c6bef2" : // Fondo morado
+                                                (esMismoMes ? "white" : "#F9FAFB")
+                            }}
                         >
                         {/*Coloca el texto y el turno */}
                         <Flex direction="column" justify = "between" height="100%">
@@ -117,9 +165,15 @@ export default function DashboardCalenadrio() {
                                 {numeroDia}
                             </Text>
                             {/**Definimos el color de la letra, el texto y el color de fondo */}
-                            <Badge color={config.color} variant="soft" style={{width: "100%", justifyContent:"center", backgroundColor: config.colorFondo}}>
-                                {config.label}
-                            </Badge>
+                            {solicitudAprobada ? (
+                                    <Badge color="purple" variant="soft" style={{width: "100%", justifyContent:"center", textTransform: "capitalize"}}>
+                                        {solicitudAprobada.tipoDia === "Vacaciones" ? "Vac." : "Libre"}
+                                    </Badge>
+                                ) : (
+                                    <Badge color={config.color} variant="soft" style={{width: "100%", justifyContent:"center", backgroundColor: config.colorFondo}}>
+                                        {config.label}
+                                    </Badge>
+                                )}
                         </Flex> 
                         </Card>
                     ); 

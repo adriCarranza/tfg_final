@@ -1,77 +1,140 @@
 "use client"
 
-import { Box, Flex, Heading, Text, Card, Button, Table, Badge, Dialog, RadioGroup, TextField, Switch, Grid, Separator, Checkbox, Slider } from "@radix-ui/themes";
-import { CaretDownIcon, Cross2Icon, ExclamationTriangleIcon } from "@radix-ui/react-icons";
-import {useState} from "react";
+import { Box, Flex, Heading, Text, Card, Button, Table, Badge, Dialog, RadioGroup, TextField, Switch, Grid, Separator, Checkbox, Slider, Callout } from "@radix-ui/themes";
+import { CaretDownIcon, CheckCircledIcon, ExclamationTriangleIcon, InfoCircledIcon } from "@radix-ui/react-icons";
+import {useEffect, useState} from "react";
 import { BackpackIcon, MoonIcon, SunIcon } from "lucide-react";
 
 
 //INTERFACES
 interface Empleado {
-    id: number;
+    id: string;
     nombre: string;
     turnos: string[];
 }
 
 interface Inconsistencia {
-    id: number;
+    id: string;
+    fecha: string;
+    turno: string;
+    rolAfectado: string;
+    tipoIncidencia: string;
     mensaje: string;
-    severidad: string;
 }
 
 interface Sustituto {
-    id: number;
-    sustituto: string;
-    dia: string;
+    id: string;
+    fecha: string;
     turno: string;
     sustituido: string;
+    sustitutoNombre: string;
+    sustitutoCorreo: string;
 }
 
 interface SeleccionTurno {
-    id: number;
+    id: string;
     nombre: string;
     indiceDia: number;
     turnoActual: string;
 }
 
-//MOCK DATA
-
-const diaSemana: string[] = [
-    "Lunes 2", "Martes 3", "Miercoles 4", "Jueves 5", "Viernes 6", "Sabado 7", "Domingo 8"
-]
-
-const empleadosIniciales: Empleado[] = [
-    { id: 1, nombre: "Ana López", turnos: ["N", "L", "M", "M", "L", "L", "M"] },
-    { id: 2, nombre: "Beatriz Gil", turnos: ["M", "L", "N", "L", "N", "N", "L"] },
-    { id: 3, nombre: "David Ruiz", turnos: ["L", "L", "M", "N", "L", "M", "N"] },
-]
-
-const semanaMes = "Semana 2 de Febrero"
-
-const inconsistenciasIniciales: Inconsistencia[] = [
-    {
-        id: 1,
-        mensaje: "Miercoles 4 (Mañana): Beatriz falta de descanso legal (12 horas)",
-        severidad: "alta"
-    },
-    {
-        id: 2,
-        mensaje: "Viernes 6 (Noche): Turno descubierto (Falta 1 enfermera)",
-        severidad: "alta"
-    }
-];
-
-const sustitutosIniciales: Sustituto[] = [
-    { id: 1, sustituto: "Laura Martínez", dia: "4 de Febrero", turno: "Mañana", sustituido: "Ana Lopez" },
-    { id: 2, sustituto: "Carlos Fuentes", dia: "12 de Febrero", turno: "Noche", sustituido: "Beatriz Gil" },
-];
 
 export default function DashboardPlanificador(){
 
-    //LOGICA DE CAMBIO DE TURNOS Y BAJAS
+
+    const [mensaje, setMensaje] = useState<{ texto: string, tipo: "error" | "exito" } | null>(null);
+
+    //LOGICA DE FECHAS
+
+    const obtenerFechasSemanaActual = () => {
+        const hoy = new Date;
+        const diaSemana = hoy.getDay();
+        const diferenciaAlLunes = hoy.getDate() - diaSemana + (diaSemana === 0 ? -6 : 1); 
+        
+        const lunes = new Date(hoy.setDate(diferenciaAlLunes));
+        
+        const nombreDias=["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+        const nombresMeses = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+
+        const diasSemana = []
+
+        for(let i = 0; i < 7; i++){
+            const dia = new Date(lunes);
+            dia.setDate(dia.getDate() + i);
+            diasSemana.push(`${nombreDias[dia.getDay()]} ${dia.getDate()}`);
+        }
+
+        const domingo = new Date(lunes);
+        domingo.setDate(lunes.getDate() + 6);
+
+        let textoSemana = `Semana del ${lunes.getDate()} al ${domingo.getDate()} de ${nombresMeses[domingo.getMonth()]}`;
+        if (lunes.getMonth() !== domingo.getMonth()) {
+             textoSemana = `Semana del ${lunes.getDate()} de ${nombresMeses[lunes.getMonth()]} al ${domingo.getDate()} de ${nombresMeses[domingo.getMonth()]}`;
+        }
+
+        return { diasSemana, textoSemana };
+    }
+
+    const { diasSemana: diaSemana, textoSemana: semanaMes } = obtenerFechasSemanaActual();
+
+//CARGA INICIAL DE DATOS
+
+    const cargarPlantillas = async () => {
+        try {
+            fetch("/api/plantillas")
+            .then(res => res.json())
+            .then(datos => {
+                setPlantilla(datos);
+            });
+        } catch (error) {
+            console.error("Error cargando plantillas:", error);
+        }
+    };
+
+    const cargarIncidencias = async() => {
+        try{
+            const res = await fetch("/api/incidencias");
+            const datos = await res.json();
+            if (Array.isArray(datos)) {
+                const incidenciasConId = datos.map(inc => ({
+                    ...inc,
+                    id: inc._id 
+                }));
+                setListaInconsistencias(incidenciasConId);
+            }
+        }catch(error){
+            console.log("Error cargando lista de incidencias con el servidor", error);
+        }
+    }
+
+    const cargarSustitutos = async() => {
+        try {
+            const res = await fetch("/api/sustituciones");
+            if (res.ok) {
+                const datos = await res.json();
+                if (Array.isArray(datos)) {
+                     const sustitutosConId = datos.map(sus => ({
+                        ...sus,
+                        id: sus._id 
+                    }));
+                    setListaSustitutos(sustitutosConId);
+                }
+            }
+        } catch(error) {
+            console.error("Error cargando lista de sustitutos:", error);
+        }
+    }
+
+    useEffect(() => {
+        cargarPlantillas();
+        cargarIncidencias();
+        cargarSustitutos();
+    }, [])
+
+//LOGICA DE CAMBIO DE TURNOS Y BAJAS
 
     //plantilla actual
-    const [plantilla, setPlantilla] = useState<Empleado[]>(empleadosIniciales);
+    const [plantilla, setPlantilla] = useState<Empleado[]>([]);
     //necesario para saber si la vista del dialogo se abre (la de cambio de turno)
     const [openDialog, setOpenDialog] = useState<boolean>(false); 
     //usuario seleccionado para cambiar el turno
@@ -79,53 +142,87 @@ export default function DashboardPlanificador(){
     //nuevo turno seleccionado
     const [turnoNuevo, setTurnoNuevo] = useState<string>(""); 
 
-    const cambioTurno = (id: number, nombre: string, indiceDia: number, turnoActual: string) => {
+    const cambioTurno = (id: string, nombre: string, indiceDia: number, turnoActual: string) => {
         setSeleccion({
             id: id,
             nombre: nombre,
             indiceDia: indiceDia,
             turnoActual: turnoActual
-        });
+        }); 
         setTurnoNuevo(turnoActual); //inicializamos con los datos actuales
         setOpenDialog(true);
     }
 
-    const guardarCambioTurno = () => { 
-        if(!seleccion) return;
+    const guardarCambioTurno = async() => { 
+        if(!seleccion){
+            setMensaje({texto: "Selecciona un turno para poder cambiar", tipo:"error"});
+            return;
+        } 
 
-        const nuevaPlantilla = plantilla.map(empleado => {
-            if(empleado.id === seleccion.id){
-                const nuevosTurnos = [...empleado.turnos]; //hacemos una copia para no modificar el original
-                nuevosTurnos[seleccion.indiceDia] = turnoNuevo;
-                return {...empleado, turnos:nuevosTurnos};
+        try{
+            const respuesta = await fetch("/api/plantillas", {
+                method: "PUT",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({ //pasamos los datos para modificarlo en la BD
+                    usuario_id: seleccion.id,
+                    indiceDia: seleccion.indiceDia,
+                    nuevoTurno: turnoNuevo
+                })
+            });
+
+            if(respuesta.ok){
+                setMensaje({texto: "Turno actualizado con éxito", tipo:"exito"});
+                await cargarPlantillas();
+                setOpenDialog(false); 
+                await cargarIncidencias();
             }
-            return empleado;
-        });
-
-        setPlantilla(nuevaPlantilla);
-        setOpenDialog(false);
+            else {
+                setMensaje({texto: "El turno no ha podido ser actualizao", tipo:"error"});
+                setOpenDialog(false);
+            }
+        }catch(error){
+            console.error("Error de conexion", error);
+        }
     }
 
-    const registrarBaja = () => {
-        if(!seleccion) return;
-        const nuevaPlantilla = plantilla.map(empleado => {
-            if(empleado.id === seleccion.id){
-                const nuevoTurnos = [...empleado.turnos];
-                nuevoTurnos[seleccion.indiceDia] = "BAJA";
-                return {...empleado, turnos:nuevoTurnos};
+    const registrarBaja = async() => {
+        if(!seleccion){
+            setMensaje({texto: "Selecciona un turno para poder registrar la baja", tipo:"error"});
+            return;
+        }
+        try{
+            const respuesta = await fetch("/api/plantillas", {
+                method: "PUT",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({
+                    usuario_id: seleccion.id,
+                    indiceDia: seleccion.indiceDia,
+                    nuevoTurno: "BAJA"
+                })
+            });
+
+            if(respuesta.ok){
+                setMensaje({texto: "Baja registrada con éxito", tipo:"exito"});
+                await cargarPlantillas();
+                setOpenDialog(false);
+                await cargarIncidencias();
             }
-            return empleado;
-        });
-        setPlantilla(nuevaPlantilla);
-        setOpenDialog(false);
+            else {
+                setOpenDialog(false);
+                setMensaje({texto: "La baja no se pudo registrar", tipo:"error"});
+            }
+        }catch(error){
+            console.error("Error en la conexion", error);
+        }       
     }
 
 
-    //LOGICA DE SUSTITUCIONES e INCONSISTENCIAS -> si se registra un sustituto se borra la inconsistencia
+//LOGICA DE SUSTITUCIONES e INCONSISTENCIAS -> si se registra un sustituto se borra la inconsistencia
+
     //Guarda dinamicamente las sustituciones
-    const [listaSustitutos, setListaSustitutos] = useState<Sustituto[]>(sustitutosIniciales);
+    const [listaSustitutos, setListaSustitutos] = useState<Sustituto[]>([]);
     //Guarda dinamicamente las inconsistencias
-    const [listaInconsistencias, setListaInconsistencias] = useState<Inconsistencia[]>(inconsistenciasIniciales);
+    const [listaInconsistencias, setListaInconsistencias] = useState<Inconsistencia[]>([]);
     //inconsistencia actual fundamental para saber cual hay que elimiar
     const[inconsistenciaActual, setInconsistenciaActual] = useState<Inconsistencia| null>(null);
     //guardamos los datos del sustituto
@@ -142,48 +239,62 @@ export default function DashboardPlanificador(){
         setOpenSustitutoDialog(true);
 
     }
-    const registrarSustituto = () => {
+
+    const registrarSustituto = async() => {
         if(!datosSustituto.nombre || !datosSustituto.correo){
-            alert("Completa todos los campos antes de continuar");
+            setMensaje({texto: "Introduce todos los datos para poder registrar un sustituto", tipo: "error"});
             return;
         }
-        
-        const nuevoSustituto:Sustituto = {
-            id: Date.now(),
-            sustituto: datosSustituto.nombre,
-            dia: inconsistenciaActual ? inconsistenciaActual.mensaje.split(":")[0] : "Fecha Pendiente",
-            turno: "Extra",
-            sustituido: "REFUERZO"
-        };
-        //añadimos el nuevo sustituto
-        setListaSustitutos([...listaSustitutos, nuevoSustituto]);
 
         if(inconsistenciaActual){
-            //creamos una nueva lista sin la inconsistencia
-            const nuevasInconsistencias = listaInconsistencias.filter(inc => inc.id !== inconsistenciaActual.id);
-            setListaInconsistencias(nuevasInconsistencias);
+            try {
+                const respuesta = await fetch("/api/sustituciones", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({
+                        fecha: inconsistenciaActual.fecha,
+                        turno: inconsistenciaActual.turno,
+                        sustituido: inconsistenciaActual.rolAfectado || "Personal",
+                        sustitutoNombre: datosSustituto.nombre,
+                        sustitutoCorreo: datosSustituto.correo,
+                        incidenciaId: inconsistenciaActual.id 
+                    })
+                });
+                
+                if (respuesta.ok) {
+                    setOpenSustitutoDialog(false);
+                    setMensaje({texto: "Sustituto registrado con éxito", tipo:"exito"});
+                    
+                    await cargarIncidencias();
+                    await cargarSustitutos();
+                } else {
+                    setOpenSustitutoDialog(false);
+                    setMensaje({texto: "El sustituto no se pudo registrar, revisa los datos introducidos", tipo:"error"});
+                }
+            } catch(error) {
+                console.error("Error al registrar sustituto:", error);
+            }
         }
-        setOpenSustitutoDialog(false);
     }
 
 
-    //LOGICA DE CONFIGURACION REGLAS DEL ALGORITMO
-
-    const [dialogoConfiguracion, setDialogoConfiguracion] = useState <boolean>(false)
-    const [reglaDescanso, setReglaDescanso] = useState<boolean>(true)
-    const[reglaHoras, setReglaHoras] = useState<boolean>(true)
-    const[evitarNuevos, setEvitarNuevos] = useState<boolean>(true)
-    const [balanceoAlgoritmo, setBalanceoAlgoritmo] = useState<number[]>([50])
-
-    const [enfermerosM, setEnfermerosM] = useState<string>("2")
-    const [enfermerosT, setEnfermerosT] = useState<string>("2")
-    const [auxiliaresM, setAuxiliaresM] = useState<string>("2")
-    const [auxiliaresT, setAuxiliaresT] = useState<string>("2")
-
+  
     return(
         //Contenedor de la vista
         <Box p="6">
             <Heading size="6" mb="5" style={{ color: "#1F2937" }}>Planificador</Heading>
+            {mensaje && (
+                            <Box mb="5">
+                                <Callout.Root color={mensaje.tipo === "error" ? "red" : "green"} variant="soft">
+                                    <Callout.Icon>
+                                        {mensaje.tipo === "error" ? <InfoCircledIcon /> : <CheckCircledIcon />}
+                                    </Callout.Icon>
+                                    <Callout.Text>
+                                        {mensaje.texto}
+                                    </Callout.Text>
+                                </Callout.Root>
+                            </Box>
+            )}
 
             {/*Colocamos todos los elementos de la vista en vertical */}
             <Flex direction="column" gap="6" style={{maxWidth: "1100px", margin: "0 auto"}}>
@@ -208,26 +319,34 @@ export default function DashboardPlanificador(){
                         </Table.Header>
 
                         <Table.Body>
-                            {/*Plantilla es la que tiene los datos actualizados dinamicamente*/}
-                            {plantilla.map((empleado) => (
-                                <Table.Row key={empleado.id}>
-                                    <Table.RowHeaderCell>{empleado.nombre}</Table.RowHeaderCell>
-                                    {empleado.turnos.map((turno, index) => (
-                                        <Table.Cell key={index} align="center">
-                                            {turno && ( //comprobamos que haya un turno escrito
-                                                <Button 
-                                                    variant={turno==="BAJA" ? "solid":"ghost"} 
-                                                    color={turno==="BAJA" ? "red":"gray"}
-                                                    style={{ cursor: "pointer", fontWeight: "bold" }}
-                                                    onClick={() => cambioTurno(empleado.id, empleado.nombre, index, turno)} //abrimos el dialogo
-                                                >
-                                                {turno}
-                                                </Button> //aqui haremos la gestion de tunos
-                                            )}
-                                        </Table.Cell>
-                                    ))}
+                            {/* Solo mapeamos si plantilla es realmente un Array */}
+                            {Array.isArray(plantilla) && plantilla.length > 0 ? (
+                                plantilla.map((empleado) => (
+                                    <Table.Row key={empleado.id}>
+                                        <Table.RowHeaderCell>{empleado.nombre}</Table.RowHeaderCell>
+                                        {empleado.turnos.map((turno, index) => (
+                                            <Table.Cell key={index} align="center">
+                                                {turno && ( 
+                                                    <Button 
+                                                        variant={turno==="BAJA" ? "solid":"ghost"} 
+                                                        color={turno==="BAJA" ? "red":"gray"}
+                                                        style={{ cursor: "pointer", fontWeight: "bold" }}
+                                                        onClick={() => cambioTurno(empleado.id, empleado.nombre, index, turno)} 
+                                                    >
+                                                        {turno}
+                                                    </Button> 
+                                                )}
+                                            </Table.Cell>
+                                        ))}
+                                    </Table.Row>
+                                ))
+                            ) : (
+                                <Table.Row>
+                                    <Table.Cell colSpan={8} align="center">
+                                        <Text color="gray">Cargando datos o no hay plantillas disponibles...</Text>
+                                    </Table.Cell>
                                 </Table.Row>
-                            ))}
+                            )}
                         </Table.Body>
                     </Table.Root>
                     <Flex justify="end" mt="4">
@@ -308,10 +427,10 @@ export default function DashboardPlanificador(){
                             <Table.Body>
                                 {listaSustitutos.map((sustituto) => (
                                     <Table.Row key={sustituto.id}>
-                                        <Table.RowHeaderCell>{sustituto.dia}</Table.RowHeaderCell>
+                                        <Table.RowHeaderCell>{new Date(sustituto.fecha).toLocaleDateString()}</Table.RowHeaderCell>
                                         <Table.Cell>{sustituto.turno}</Table.Cell>
                                         <Table.Cell style={{color: "#DC2626"}}>{sustituto.sustituido}</Table.Cell>
-                                        <Table.Cell style={{color:"#16A34A"}}>{sustituto.sustituto}</Table.Cell>
+                                        <Table.Cell style={{color:"#16A34A"}}>{sustituto.sustitutoNombre}</Table.Cell>
                                     </Table.Row>
                                 ))}
                             </Table.Body>
@@ -322,26 +441,6 @@ export default function DashboardPlanificador(){
                         </Text>
                     )}
                 </Card>
-
-                {/*Boton para generar plantilla*/}
-                <Flex justify="center" mt="4" mb="4">
-                    <Button
-                        size="3"
-                         style={{ 
-                            backgroundColor: "#0088CC", 
-                            padding: "25px 40px", 
-                            height: "auto", 
-                            borderRadius: "6px",
-                            cursor: "pointer"
-                        }}
-                        onClick={()=> setDialogoConfiguracion(true)}
-                    >
-                        <Flex direction="column" align="center">
-                            <Text weight="bold" size="3">Generar</Text>
-                            <Text weight="bold" size="3">Plantilla</Text>
-                        </Flex>
-                    </Button>
-                </Flex>
             </Flex>
 
             <Dialog.Root open={openDialog} onOpenChange={setOpenDialog}>
@@ -466,138 +565,6 @@ export default function DashboardPlanificador(){
                     </Flex>
                 </Dialog.Content>
             </Dialog.Root>
-
-            
-
-            <Dialog.Root open={dialogoConfiguracion} onOpenChange={setDialogoConfiguracion}>
-                <Dialog.Content style={{maxWidth:550, padding:"0"}}>
-
-                    <Box p="5">
-                        {/*Titulo y cruz de cierre */}
-                        <Flex justify="between" align = "center" mb="4">
-                            <Dialog.Title size="5" style={{color:"#6B7280"}}>Reglas Legales y Obligatorias</Dialog.Title>
-                            <Dialog.Close>
-                                <Cross2Icon color="red" style={{ cursor: "pointer", width: "25px", height: "25px" }} />
-                            </Dialog.Close>
-                        </Flex>
-
-                        {/*Reglas legales*/}
-                        <Flex direction="column" gap="4">
-                            {/*Fila 1*/}
-                            <Flex align = "center" gap="4">
-                                <Text size="2" style={{width: 200}}>Descanso mínimo entre turnos:</Text> {/*Con el width alineamos los componentes*/}
-                                <Badge size="3" color="gray" variant="soft">12 horas</Badge>
-                                <Switch color="green" checked={reglaDescanso} onCheckedChange={setReglaDescanso}></Switch>
-                                <Text size="2" weight="bold">{reglaDescanso ? "ON" : "OFF"}</Text>
-                            </Flex>
-
-                            {/*Fila 2*/}
-                            <Flex align ="center" gap="4">
-                                <Text size="2" style={{width: 200}}>Cómputo anual:</Text>
-                                <Badge size="3" color="gray" variant="soft" >1492 horas</Badge>
-                                <Switch color="green" checked={reglaHoras} onCheckedChange={setReglaHoras}></Switch>
-                                <Text size="2" weight="bold">{reglaHoras ? "ON" : "OFF"}</Text>
-                            </Flex>
-                            
-                            {/*Cobertura minima*/}
-                            <Flex align="center" gap="4">
-                                <Text size="2" style={{width: 200}}>Cobertura Mínima:</Text>
-                                 {/*Tabla con los datos*/}
-                                <Box style={{flex:1}}>
-                                    {/*Fila 1*/}
-                                    <Grid columns="3" gap="2" mb="2" align="center">
-                                        <Text></Text>
-                                        <Text size="1" weight="bold" color="gray" align="center">Enfermeros</Text>
-                                        <Text size="1" weight="bold" color="gray" align="center">Auxiliares</Text>
-                                    </Grid>
-                                    {/*Fila 2*/}
-                                     <Grid columns="3" gap="2" mb="2" align="center" style={{ backgroundColor: "#FEF08A", padding: "8px", borderRadius: "4px" }}>
-                                        <Text size="2" weight="bold" style={{color:"#000"}} >Mañana</Text>
-                                        <TextField.Root
-                                            type="number"
-                                            size="1"
-                                            variant="surface"
-                                            value={enfermerosM}
-                                            onChange={(e) => (setEnfermerosM(e.target.value))}
-                                            style={{ backgroundColor: "white", textAlign: "center" }} 
-                                        />
-                                        <TextField.Root
-                                            type="number"
-                                            size="1"
-                                            variant="surface"
-                                            value={auxiliaresM}
-                                            onChange={(e) => (setAuxiliaresM(e.target.value))}
-                                            style={{ backgroundColor: "white", textAlign: "center" }} 
-                                        />                                    
-                                    </Grid>
-
-                                    {/*Fila 3*/}
-                                     <Grid columns="3" gap="2" mb="2" align="center" style={{ backgroundColor: "#4F86D9", padding: "8px", borderRadius: "4px" }}>
-                                        <Text size="2" weight="bold" style={{color:"#000"}} >Noche</Text>
-                                        <TextField.Root
-                                            type="number"
-                                            size="1"
-                                            variant="surface"
-                                            value={enfermerosT}
-                                            onChange={(e) => (setEnfermerosT(e.target.value))}
-                                            style={{ backgroundColor: "white", textAlign: "center" }} 
-                                        />
-                                        <TextField.Root
-                                            type="number"
-                                            size="1"
-                                            variant="surface"
-                                            value={auxiliaresT}
-                                            onChange={(e) => (setAuxiliaresT(e.target.value))}
-                                            style={{ backgroundColor: "white", textAlign: "center" }} 
-                                        />                                    
-                                    </Grid>
-                                </Box>
-                            </Flex>
-                        </Flex>
-
-                        <Separator size="4" my="5"/>
-
-                        {/*Restricciones de la plata*/}
-                        <Heading size="5" style={{color:"#6B7280"}}>Restricciones de Planta</Heading>
-                        <Flex direction="column"  gap="5">
-
-                            <Flex align="center" gap="4">
-                                <Text size="2" style={{width:240}}>Evitar turnos con solo personal nuevo</Text>
-                                <Checkbox size="2" checked={evitarNuevos} onCheckedChange={(checked) => setEvitarNuevos(checked===true)}/>
-                            </Flex>
-
-                            <Box>
-                                <Text size="2" mb="3" as="div">Balanceo del algoritmo:</Text>
-                                <Flex align="center" gap="3" mt="2">
-                                    <Text size="2" style={{width: "90px", lineHeight: "1.2"}}>Satisfacer Preferencias</Text>
-                                    <Box style={{flex:1}}>
-                                        <Slider
-                                            defaultValue={[50]}
-                                            value={balanceoAlgoritmo}
-                                            onValueChange={setBalanceoAlgoritmo}
-                                            color="gray"
-                                        />
-                                    </Box>
-                                    <Text size="2" style={{ width: "90px", lineHeight: "1.2" }}>Equidad Horas Cómputo</Text>
-                                </Flex>
-                            </Box>
-                        </Flex>
-
-                        {/*Boton de generar*/}
-                        <Flex justify="center" mt="6">
-                            <Button
-                                size="3"
-                                style={{ backgroundColor: "#0088CC", cursor: "pointer", width: "160px" }}
-                                onClick={()=>setDialogoConfiguracion(false)}
-                            >
-                                Generar
-                            </Button>
-                        </Flex>
-                        
-                    </Box>
-                </Dialog.Content>
-            </Dialog.Root>
-
         </Box>
     )
 }
